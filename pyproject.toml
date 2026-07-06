@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "job-watcher"
+version = "0.1.0"
+description = "Configurable career-page job monitor with Discord webhook alerts."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Job Watcher Maintainers" }]
+dependencies = [
+  "APScheduler>=3.10",
+  "beautifulsoup4>=4.12",
+  "playwright>=1.44",
+  "python-dotenv>=1.0",
+  "PyYAML>=6.0",
+  "requests>=2.32",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+discord = ["discord.py>=2.4"]
+
+[project.scripts]
+job-watcher = "job_watcher.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

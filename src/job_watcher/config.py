@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+from dotenv import load_dotenv
+
+
+VALID_RENDERERS = {"auto", "static", "playwright"}
+
+
+@dataclass(frozen=True)
+class CompanyConfig:
+    name: str
+    careers_url: str
+    renderer: str = "auto"
+
+
+@dataclass(frozen=True)
+class AlertChannelConfig:
+    enabled: bool = False
+    webhook_url_env: str = ""
+
+
+@dataclass(frozen=True)
+class AlertsConfig:
+    discord: AlertChannelConfig = field(default_factory=AlertChannelConfig)
+
+
+@dataclass(frozen=True)
+class DiscordBotConfig:
+    token_env: str = "DISCORD_BOT_TOKEN"
+    guild_id_env: str = "DISCORD_GUILD_ID"
+
+
+@dataclass(frozen=True)
+class HealthConfig:
+    discord_bot: DiscordBotConfig = field(default_factory=DiscordBotConfig)
+
+
+@dataclass(frozen=True)
+class RateLimitConfig:
+    delay_seconds: float = 3.0
+
+
+@dataclass(frozen=True)
+class SchedulerConfig:
+    interval_minutes: int = 60
+
+
+@dataclass(frozen=True)
+class ScrapingConfig:
+    timeout_seconds: int = 30
+    user_agent: str = (
+        "Mozilla/5.0 (compatible; JobWatcher/0.1; "
+        "+https://github.com/local/job-watcher)"
+    )
+    playwright_wait_ms: int = 4000
+    hydrate_descriptions: bool = True
+    min_description_chars: int = 500
+
+
+@dataclass(frozen=True)
+class FilterConfig:
+    title_include: tuple[str, ...] = ()
+    title_exclude: tuple[str, ...] = ()
+    description_exclude: tuple[str, ...] = ()
+    location_always_allow: tuple[str, ...] = ()
+    location_allow: tuple[str, ...] = ()
+    location_block: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    companies: tuple[CompanyConfig, ...]
+    filters: FilterConfig
+    alerts: AlertsConfig = field(default_factory=AlertsConfig)
+    rate_limit: RateLimitConfig = field(default_factory=RateLimitConfig)
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    scraping: ScrapingConfig = field(default_factory=ScrapingConfig)
+    health: HealthConfig = field(default_factory=HealthConfig)
+    database_path: str = "job_watcher.sqlite3"
+    log_level: str = "INFO"
+
+
+def load_config(path: str | Path = "config.yaml") -> AppConfig:
+    load_dotenv()
+    config_path = Path(path)
+    if not config_path.exists():
+        raise FileNotFoundError(
+            f"{config_path} does not exist. Copy config.example.yaml to {config_path} "
+            "and personalize it for your search."
+        )
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+
+    companies = tuple(_parse_company(item) for item in raw.get("companies", []))
+    if not companies:
+        raise ValueError("Your local config.yaml must define at least one company")
+
+    return AppConfig(
+        companies=companies,
+        filters=_parse_filters(raw.get("filters", {})),
+        alerts=_parse_alerts(raw.get("alerts", {})),
+        rate_limit=RateLimitConfig(**(raw.get("rate_limit") or {})),
+        scheduler=SchedulerConfig(**(raw.get("scheduler") or {})),
+        scraping=ScrapingConfig(**(raw.get("scraping") or {})),
+        health=_parse_health(raw.get("health", {})),
+        database_path=str(raw.get("database_path", "job_watcher.sqlite3")),
+        log_level=str(raw.get("log_level", "INFO")),
+    )
+
+
+def _parse_company(raw: dict[str, Any]) -> CompanyConfig:
+    renderer = str(raw.get("renderer", "auto")).lower()
+    if renderer not in VALID_RENDERERS:
+        raise ValueError(
+            f"Invalid renderer {renderer!r} for {raw.get('name', 'unknown')}. "
+            f"Expected one of {sorted(VALID_RENDERERS)}."
+        )
+    return CompanyConfig(
+        name=str(raw["name"]),
+        careers_url=str(raw["careers_url"]),
+        renderer=renderer,
+    )
+
+
+def _parse_filters(raw: dict[str, Any]) -> FilterConfig:
+    location = raw.get("location", {}) or {}
+    return FilterConfig(
+        title_include=_as_tuple(raw.get("title_include")),
+        title_exclude=_as_tuple(raw.get("title_exclude")),
+        description_exclude=_as_tuple(raw.get("description_exclude")),
+        location_always_allow=_as_tuple(location.get("always_allow")),
+        location_allow=_as_tuple(location.get("allow")),
+        location_block=_as_tuple(location.get("block")),
+    )
+
+
+def _parse_alerts(raw: dict[str, Any]) -> AlertsConfig:
+    raw = raw or {}
+    return AlertsConfig(
+        discord=_parse_channel(raw.get("discord")),
+    )
+
+
+def _parse_channel(raw: dict[str, Any] | None) -> AlertChannelConfig:
+    raw = raw or {}
+    return AlertChannelConfig(
+        enabled=bool(raw.get("enabled", False)),
+        webhook_url_env=str(raw.get("webhook_url_env", "")),
+    )
+
+
+def _parse_health(raw: dict[str, Any]) -> HealthConfig:
+    raw = raw or {}
+    return HealthConfig(discord_bot=_parse_discord_bot(raw.get("discord_bot")))
+
+
+def _parse_discord_bot(raw: dict[str, Any] | None) -> DiscordBotConfig:
+    raw = raw or {}
+    return DiscordBotConfig(
+        token_env=str(raw.get("token_env", "DISCORD_BOT_TOKEN")),
+        guild_id_env=str(raw.get("guild_id_env", "DISCORD_GUILD_ID")),
+    )
+
+
+def _as_tuple(value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    return tuple(str(item) for item in value)

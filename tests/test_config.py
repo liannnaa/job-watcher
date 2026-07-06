@@ -1,0 +1,20 @@
+from pathlib import Path
+
+import pytest
+
+from job_watcher.config import load_config
+
+
+def test_loads_example_config() -> None:
+    config = load_config(Path(__file__).resolve().parents[1] / "config.example.yaml")
+
+    assert config.alerts.discord.webhook_url_env == "DISCORD_WEBHOOK_URL"
+    assert config.health.discord_bot.token_env == "DISCORD_BOT_TOKEN"
+    assert config.companies[0].name == "Example Company"
+
+
+def test_missing_config_mentions_template(tmp_path) -> None:
+    missing_path = tmp_path / "config.yaml"
+
+    with pytest.raises(FileNotFoundError, match="Copy config.example.yaml"):
+        load_config(missing_path)

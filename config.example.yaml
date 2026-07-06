@@ -1,0 +1,45 @@
+log_level: INFO
+database_path: job_watcher.sqlite3
+
+rate_limit:
+  delay_seconds: 3
+
+scheduler:
+  interval_minutes: 60
+
+scraping:
+  timeout_seconds: 30
+  playwright_wait_ms: 4000
+  hydrate_descriptions: true
+  min_description_chars: 500
+  user_agent: "Mozilla/5.0 (compatible; JobWatcher/0.1; +https://github.com/local/job-watcher)"
+
+alerts:
+  discord:
+    enabled: false
+    webhook_url_env: DISCORD_WEBHOOK_URL
+
+health:
+  discord_bot:
+    token_env: DISCORD_BOT_TOKEN
+    guild_id_env: DISCORD_GUILD_ID
+
+filters:
+  title_include:
+    - Enter job title keywords here
+  title_exclude:
+    - Enter job title keywords here
+  description_exclude:
+    - Enter job description keywords here
+  location:
+    always_allow:
+      - Enter location keywords here
+    allow:
+      - Enter location keywords here
+    block:
+      - Enter location keywords here
+
+companies:
+  - name: Example Company
+    renderer: auto
+    careers_url: "https://example.com/careers"
