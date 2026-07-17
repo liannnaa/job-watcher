@@ -12,9 +12,11 @@ def test_loads_example_config() -> None:
     assert config.health.discord_bot.token_env == "DISCORD_BOT_TOKEN"
     assert config.companies[0].name == "Example Company"
     assert config.scraping.dynamic_host_hints == ()
-    assert config.scraping.browser_gated_status_codes == ()
-    assert config.scraping.known_location_terms == ()
-    assert config.scraping.meta_location_keys == ()
+    assert config.scraping.browser_gated_status_codes == (401, 403, 406, 429, 503)
+    assert "job" in config.scraping.job_url_hints
+    assert "apply now" in config.scraping.generic_link_text
+    assert "remote" in config.scraping.known_location_terms
+    assert "job:location" in config.scraping.meta_location_keys
 
 
 def test_missing_config_mentions_template(tmp_path) -> None:

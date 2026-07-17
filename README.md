@@ -131,7 +131,7 @@ scraping:
 
 This lets `description_exclude` rules catch requirements that only appear on the full job page, such as years-of-experience minimums.
 
-Scraper heuristics are configurable in local `config.yaml` under `scraping`. The committed template leaves these lists empty so site-specific and search-specific tuning stays local. Add values only to your ignored `config.yaml` when a career site needs special handling without changing Python code:
+Scraper heuristics are configurable in local `config.yaml` under `scraping`. The committed template includes generic starter values for common job-board patterns, while site-specific domains and search-specific tuning should stay in your ignored `config.yaml`:
 
 - `dynamic_host_hints`: hosts that should use Playwright immediately
 - `browser_gated_status_codes`: HTTP statuses that should retry with Playwright when `renderer: auto`
