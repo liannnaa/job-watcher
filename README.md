@@ -131,6 +131,15 @@ scraping:
 
 This lets `description_exclude` rules catch requirements that only appear on the full job page, such as years-of-experience minimums.
 
+Scraper heuristics are configurable in local `config.yaml` under `scraping`. The committed template leaves these lists empty so site-specific and search-specific tuning stays local. Add values only to your ignored `config.yaml` when a career site needs special handling without changing Python code:
+
+- `dynamic_host_hints`: hosts that should use Playwright immediately
+- `browser_gated_status_codes`: HTTP statuses that should retry with Playwright when `renderer: auto`
+- `job_url_hints` and `job_container_hints`: words that identify job links and cards
+- `generic_link_text`: link labels such as `Apply` or `View job` that should not become job titles
+- `known_location_terms`, `non_location_terms`, `location_stop_lines`, and `location_ignore_lines`: location extraction tuning
+- `meta_location_keys`: meta tag names/properties/itemprops that can contain job locations
+
 If a title-plausible new job still has missing alert fields after hydration, such as an unknown location, Job Watcher sends a warning webhook message once. These warnings are tracked separately from normal matching-job alerts, so a warning does not prevent a later normal alert if the scraper starts finding complete data for that same posting.
 
 ## Health Checks

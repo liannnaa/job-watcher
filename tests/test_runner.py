@@ -51,23 +51,23 @@ def test_dry_run_does_not_create_database(tmp_path, capsys) -> None:
 
 
 def test_runner_hydrates_descriptions_before_final_filter(tmp_path, capsys) -> None:
-    company = CompanyConfig(name="Disney", careers_url="https://www.disneycareers.com/search")
+    company = CompanyConfig(name="Example Board", careers_url="https://example.com/search")
     config = AppConfig(
         companies=(company,),
         filters=FilterConfig(
             title_include=("Software Engineer",),
             description_exclude=("minimum 3 years", "minimum of 3 years"),
-            location_always_allow=("Glendale",),
+            location_always_allow=("Allowed City",),
         ),
         database_path=str(tmp_path / "seen.sqlite3"),
     )
     watcher = JobWatcher(config)
     listing_job = Job(
         title="Software Engineer",
-        company="Disney",
-        location="Glendale, California, United States",
-        url="https://www.disneycareers.com/en/job/orlando/software-engineer/391/97150849776",
-        description="Software Engineer Glendale",
+        company="Example Board",
+        location="Allowed City, Example Region, Example Country",
+        url="https://example.com/jobs/software-engineer",
+        description="Software Engineer Allowed City",
         source_url=company.careers_url,
     )
     hydrated_job = Job(
@@ -88,7 +88,7 @@ def test_runner_hydrates_descriptions_before_final_filter(tmp_path, capsys) -> N
 
 
 def test_runner_hydrates_missing_location_before_final_filter(tmp_path, capsys) -> None:
-    company = CompanyConfig(name="Pinterest", careers_url="https://www.pinterestcareers.com/jobs")
+    company = CompanyConfig(name="Example Board", careers_url="https://example.com/jobs")
     config = AppConfig(
         companies=(company,),
         filters=FilterConfig(
@@ -99,17 +99,17 @@ def test_runner_hydrates_missing_location_before_final_filter(tmp_path, capsys) 
     )
     watcher = JobWatcher(config)
     listing_job = Job(
-        title="Software Engineer II, Big Data, tvScientific",
-        company="Pinterest",
+        title="Software Engineer II, Data Platform",
+        company="Example Board",
         location="Unknown",
-        url="https://www.pinterestcareers.com/jobs/7782546/software-engineer-ii-big-data-tvscientific/",
-        description="Software Engineer II, Big Data, tvScientific",
+        url="https://example.com/jobs/software-engineer-ii-data-platform",
+        description="Software Engineer II, Data Platform",
         source_url=company.careers_url,
     )
     hydrated_job = Job(
         title=listing_job.title,
         company=listing_job.company,
-        location="San Francisco / Remote",
+        location="Allowed City / Remote",
         url=listing_job.url,
         description="Build reliable data infrastructure.",
         source_url=listing_job.source_url,
@@ -121,33 +121,33 @@ def test_runner_hydrates_missing_location_before_final_filter(tmp_path, capsys) 
 
     assert summary.matched == 1
     assert summary.warnings == 0
-    assert "Software Engineer II, Big Data" in capsys.readouterr().out
+    assert "Software Engineer II, Data Platform" in capsys.readouterr().out
 
 
 def test_runner_rejects_blocked_location_after_hydration_without_warning(tmp_path, capsys) -> None:
-    company = CompanyConfig(name="Figma", careers_url="https://www.figma.com/careers")
+    company = CompanyConfig(name="Example Board", careers_url="https://example.com/careers")
     config = AppConfig(
         companies=(company,),
         filters=FilterConfig(
             title_include=("Software Engineer",),
-            location_allow=("Remote", "Los Angeles"),
-            location_block=("London", "United Kingdom", "England"),
+            location_allow=("Remote", "Allowed City"),
+            location_block=("Blocked City", "Blocked Country", "Blocked Region"),
         ),
         database_path=str(tmp_path / "seen.sqlite3"),
     )
     watcher = JobWatcher(config)
     listing_job = Job(
-        title="Software Engineer, Production Engineering (London, United Kingdom)",
-        company="Figma",
+        title="Software Engineer, Production Engineering (Blocked City, Blocked Country)",
+        company="Example Board",
         location="Unknown",
-        url="https://boards.greenhouse.io/figma/jobs/5781928004?gh_jid=5781928004",
+        url="https://example.com/jobs/blocked-location",
         description="Software Engineer, Production Engineering",
         source_url=company.careers_url,
     )
     hydrated_job = Job(
         title=listing_job.title,
         company=listing_job.company,
-        location="London, England",
+        location="Blocked City, Blocked Region",
         url=listing_job.url,
         description="Have 5+ years of experience operating infrastructure components.",
         source_url=listing_job.source_url,
@@ -165,7 +165,7 @@ def test_runner_rejects_blocked_location_after_hydration_without_warning(tmp_pat
 
 
 def test_runner_sends_warning_for_new_incomplete_job_once(tmp_path) -> None:
-    company = CompanyConfig(name="Pinterest", careers_url="https://www.pinterestcareers.com/jobs")
+    company = CompanyConfig(name="Example Board", careers_url="https://example.com/jobs")
     config = AppConfig(
         companies=(company,),
         filters=FilterConfig(
@@ -178,11 +178,11 @@ def test_runner_sends_warning_for_new_incomplete_job_once(tmp_path) -> None:
     fake_alerts = FakeAlerts()
     watcher.alerts = fake_alerts
     incomplete_job = Job(
-        title="Software Engineer II, Big Data, tvScientific",
-        company="Pinterest",
+        title="Software Engineer II, Data Platform",
+        company="Example Board",
         location="Unknown",
-        url="https://www.pinterestcareers.com/jobs/7782546/software-engineer-ii-big-data-tvscientific/",
-        description="Software Engineer II, Big Data, tvScientific",
+        url="https://example.com/jobs/software-engineer-ii-data-platform",
+        description="Software Engineer II, Data Platform",
         source_url=company.careers_url,
     )
     watcher.scraper.scrape_all = lambda companies: [

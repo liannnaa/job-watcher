@@ -7,9 +7,9 @@ FILTERS = FilterConfig(
     title_include=("Software Engineer", "Backend Engineer"),
     title_exclude=("Senior", "Intern"),
     description_exclude=("5+ years", "minimum 3 years", "minimum of 3 years", "minimum of 4 years"),
-    location_always_allow=("Remote - United States", "Los Angeles"),
-    location_allow=("Remote", "Los Angeles", "Santa Monica"),
-    location_block=("Canada", "London"),
+    location_always_allow=("Remote - Example Country", "Allowed City"),
+    location_allow=("Remote", "Allowed City", "Nearby City"),
+    location_block=("Blocked Country", "Blocked City"),
 )
 
 
@@ -17,7 +17,7 @@ def test_accepts_matching_job() -> None:
     job = Job(
         title="Software Engineer, Backend",
         company="Example",
-        location="Los Angeles, CA",
+        location="Allowed City, Example Region",
         url="https://example.com/jobs/1",
         description="Build APIs for customer products.",
     )
@@ -32,9 +32,9 @@ def test_title_include_uses_phrase_boundary() -> None:
     )
     category = Job(
         title="Product Engineering",
-        company="Discord",
+        company="Example Careers",
         location="Unknown",
-        url="https://discord.com/careers",
+        url="https://example.com/careers",
     )
     job = Job(
         title="Product Engineer",
@@ -51,7 +51,7 @@ def test_rejects_negative_title() -> None:
     job = Job(
         title="Senior Software Engineer",
         company="Example",
-        location="Los Angeles, CA",
+        location="Allowed City, Example Region",
         url="https://example.com/jobs/1",
     )
 
@@ -101,7 +101,7 @@ def test_rejects_blocked_location_when_not_always_allowed() -> None:
     job = Job(
         title="Software Engineer",
         company="Example",
-        location="London, United Kingdom",
+        location="Blocked City, Blocked Country",
         url="https://example.com/jobs/1",
     )
 
@@ -115,7 +115,7 @@ def test_always_allow_location_wins() -> None:
     job = Job(
         title="Software Engineer",
         company="Example",
-        location="Remote - United States",
+        location="Remote - Example Country",
         url="https://example.com/jobs/1",
     )
 

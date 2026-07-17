@@ -60,6 +60,16 @@ class ScrapingConfig:
     playwright_wait_ms: int = 4000
     hydrate_descriptions: bool = True
     min_description_chars: int = 500
+    dynamic_host_hints: tuple[str, ...] = ()
+    browser_gated_status_codes: tuple[int, ...] = ()
+    job_url_hints: tuple[str, ...] = ()
+    job_container_hints: tuple[str, ...] = ()
+    generic_link_text: tuple[str, ...] = ()
+    known_location_terms: tuple[str, ...] = ()
+    non_location_terms: tuple[str, ...] = ()
+    location_stop_lines: tuple[str, ...] = ()
+    location_ignore_lines: tuple[str, ...] = ()
+    meta_location_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -105,7 +115,7 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         alerts=_parse_alerts(raw.get("alerts", {})),
         rate_limit=RateLimitConfig(**(raw.get("rate_limit") or {})),
         scheduler=SchedulerConfig(**(raw.get("scheduler") or {})),
-        scraping=ScrapingConfig(**(raw.get("scraping") or {})),
+        scraping=_parse_scraping(raw.get("scraping", {})),
         health=_parse_health(raw.get("health", {})),
         database_path=str(raw.get("database_path", "job_watcher.sqlite3")),
         log_level=str(raw.get("log_level", "INFO")),
@@ -153,6 +163,31 @@ def _parse_channel(raw: dict[str, Any] | None) -> AlertChannelConfig:
     )
 
 
+def _parse_scraping(raw: dict[str, Any]) -> ScrapingConfig:
+    raw = raw or {}
+    defaults = ScrapingConfig()
+    return ScrapingConfig(
+        timeout_seconds=int(raw.get("timeout_seconds", defaults.timeout_seconds)),
+        user_agent=str(raw.get("user_agent", defaults.user_agent)),
+        playwright_wait_ms=int(raw.get("playwright_wait_ms", defaults.playwright_wait_ms)),
+        hydrate_descriptions=bool(raw.get("hydrate_descriptions", defaults.hydrate_descriptions)),
+        min_description_chars=int(raw.get("min_description_chars", defaults.min_description_chars)),
+        dynamic_host_hints=_as_tuple(raw.get("dynamic_host_hints"), defaults.dynamic_host_hints),
+        browser_gated_status_codes=_as_int_tuple(
+            raw.get("browser_gated_status_codes"),
+            defaults.browser_gated_status_codes,
+        ),
+        job_url_hints=_as_tuple(raw.get("job_url_hints"), defaults.job_url_hints),
+        job_container_hints=_as_tuple(raw.get("job_container_hints"), defaults.job_container_hints),
+        generic_link_text=_as_tuple(raw.get("generic_link_text"), defaults.generic_link_text),
+        known_location_terms=_as_tuple(raw.get("known_location_terms"), defaults.known_location_terms),
+        non_location_terms=_as_tuple(raw.get("non_location_terms"), defaults.non_location_terms),
+        location_stop_lines=_as_tuple(raw.get("location_stop_lines"), defaults.location_stop_lines),
+        location_ignore_lines=_as_tuple(raw.get("location_ignore_lines"), defaults.location_ignore_lines),
+        meta_location_keys=_as_tuple(raw.get("meta_location_keys"), defaults.meta_location_keys),
+    )
+
+
 def _parse_health(raw: dict[str, Any]) -> HealthConfig:
     raw = raw or {}
     return HealthConfig(discord_bot=_parse_discord_bot(raw.get("discord_bot")))
@@ -166,9 +201,17 @@ def _parse_discord_bot(raw: dict[str, Any] | None) -> DiscordBotConfig:
     )
 
 
-def _as_tuple(value: Any) -> tuple[str, ...]:
+def _as_tuple(value: Any, default: tuple[str, ...] = ()) -> tuple[str, ...]:
     if value is None:
-        return ()
+        return default
     if isinstance(value, str):
         return (value,)
     return tuple(str(item) for item in value)
+
+
+def _as_int_tuple(value: Any, default: tuple[int, ...] = ()) -> tuple[int, ...]:
+    if value is None:
+        return default
+    if isinstance(value, (int, str)):
+        return (int(value),)
+    return tuple(int(item) for item in value)

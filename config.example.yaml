@@ -13,6 +13,100 @@ scraping:
   hydrate_descriptions: true
   min_description_chars: 500
   user_agent: "Mozilla/5.0 (compatible; JobWatcher/0.1; +https://github.com/local/job-watcher)"
+  dynamic_host_hints: []
+  browser_gated_status_codes: [ 401, 403, 406, 429, 503 ]
+  job_url_hints: [
+    "job",
+    "jobs",
+    "opening",
+    "position",
+    "requisition",
+    "greenhouse",
+    "workday",
+  ]
+  job_container_hints: [
+    "job",
+    "role",
+    "opening",
+    "position",
+    "posting",
+    "result",
+    "card",
+  ]
+  generic_link_text: [
+    "apply",
+    "apply now",
+    "view job",
+    "view role",
+    "learn more",
+    "read more",
+    "see details",
+    "details",
+    "open role",
+  ]
+  known_location_terms: [
+    "remote",
+    "united states",
+    "usa",
+  ]
+  non_location_terms: [
+    "apply",
+    "application",
+    "job alert",
+    "create alert",
+    "department",
+    "team",
+    "engineering",
+    "engineer",
+    "product",
+    "design",
+    "marketing",
+    "sales",
+    "regular",
+    "full-time",
+    "full time",
+    "part-time",
+    "part time",
+    "contract",
+    "description",
+    "requirements",
+    "qualifications",
+    "join",
+    "looking",
+    "building",
+    "experience",
+    "work",
+    "we",
+    "you",
+    "your",
+  ]
+  location_stop_lines: [
+    "save",
+    "saved",
+    "save saved",
+    "share",
+    "apply",
+    "apply now",
+    "description",
+  ]
+  location_ignore_lines: [
+    "engineering",
+    "regular",
+    "full time",
+    "part time",
+    "contract",
+  ]
+  meta_location_keys: [
+    "job:location",
+    "job_location",
+    "job-location",
+    "joblocation",
+    "location",
+    "office",
+    "primarylocation",
+    "worklocation",
+    "work-location",
+  ]
 
 alerts:
   discord:

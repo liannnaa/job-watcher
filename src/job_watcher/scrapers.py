@@ -19,74 +19,7 @@ from .models import missing_job_fields
 
 LOGGER = logging.getLogger(__name__)
 
-DYNAMIC_HOST_HINTS = (
-    "lifeatspotify.com",
-    "explore.jobs.netflix.net",
-    "google.com",
-    "discord.com",
-    "careersatdoordash.com",
-    "pinterestcareers.com",
-    "myworkdayjobs.com",
-    "greenhouse.io",
-    "careers.snap.com",
-    "apply.careers.microsoft.com",
-    "github.careers",
-)
-
-JOB_URL_HINTS = (
-    "job",
-    "jobs",
-    "opening",
-    "position",
-    "requisition",
-    "greenhouse",
-    "workday",
-)
-
-GENERIC_LINK_TEXT = {
-    "apply",
-    "apply now",
-    "view job",
-    "view role",
-    "learn more",
-    "read more",
-    "see details",
-    "details",
-    "open role",
-}
-
-KNOWN_LOCATION_PATTERN = re.compile(
-    r"\b(remote|united states|usa|u\.s\.|san francisco|los angeles|new york|"
-    r"glendale|santa monica|culver city|burbank|irvine|aliso viejo|"
-    r"california|ca|seattle|chicago|palo alto|austin|boston|"
-    r"london|england|united kingdom|uk|ireland|dublin|canada|toronto|"
-    r"vancouver|europe|emea|germany|berlin|france|paris|netherlands|"
-    r"amsterdam|spain|barcelona|portugal|lisbon|sweden|stockholm|"
-    r"singapore|japan|brazil|australia)\b",
-    re.I,
-)
-
-NON_LOCATION_HEADER_PATTERN = re.compile(
-    r"\b(apply|application|job alert|create alert|department|team|engineering|"
-    r"engineer|product|design|marketing|sales|regular|full[- ]time|"
-    r"part[- ]time|contract|description|requirements|qualifications|"
-    r"join|looking|building|experience|work|we|you|your)\b",
-    re.I,
-)
-
-BROWSER_GATED_STATUS_CODES = {401, 403, 406, 429, 503}
-
-META_LOCATION_KEYS = {
-    "job:location",
-    "job_location",
-    "job-location",
-    "joblocation",
-    "location",
-    "office",
-    "primarylocation",
-    "worklocation",
-    "work-location",
-}
+DEFAULT_SCRAPING_CONFIG = ScrapingConfig()
 
 
 @dataclass(frozen=True)
@@ -154,7 +87,10 @@ class CareerScraper:
         try:
             html = self._fetch(company.careers_url, renderer)
         except requests.HTTPError as exc:
-            if company.renderer == "auto" and renderer == "static" and _browser_fallback_status(exc):
+            if company.renderer == "auto" and renderer == "static" and _browser_fallback_status(
+                exc,
+                self.scraping_config,
+            ):
                 LOGGER.info(
                     "Static scrape was blocked; falling back to Playwright",
                     extra={
@@ -167,13 +103,13 @@ class CareerScraper:
                 html = self._fetch(company.careers_url, renderer)
             else:
                 raise
-        jobs = extract_jobs(html, company)
+        jobs = extract_jobs(html, company, self.scraping_config)
 
         if company.renderer == "auto" and renderer == "static" and not jobs:
             LOGGER.info("Static scrape found no jobs; falling back to Playwright", extra={"company": company.name})
             renderer = "playwright"
             html = self._fetch(company.careers_url, renderer)
-            jobs = extract_jobs(html, company)
+            jobs = extract_jobs(html, company, self.scraping_config)
 
         LOGGER.info(
             "Scrape completed",
@@ -215,7 +151,11 @@ class CareerScraper:
 
         detail = JobDetail()
         try:
-            detail = extract_job_detail(self._fetch_static(job.url), expected_title=job.title)
+            detail = extract_job_detail(
+                self._fetch_static(job.url),
+                expected_title=job.title,
+                scraping_config=self.scraping_config,
+            )
         except Exception:
             LOGGER.exception(
                 "Static job detail fetch failed",
@@ -224,7 +164,11 @@ class CareerScraper:
 
         if not detail.description and not detail.location and source_renderer == "playwright":
             try:
-                detail = extract_job_detail(self._fetch_playwright(job.url), expected_title=job.title)
+                detail = extract_job_detail(
+                    self._fetch_playwright(job.url),
+                    expected_title=job.title,
+                    scraping_config=self.scraping_config,
+                )
             except Exception:
                 LOGGER.exception(
                     "Playwright job detail fetch failed",
@@ -255,7 +199,7 @@ class CareerScraper:
         if company.renderer != "auto":
             return company.renderer
         host = urlparse(company.careers_url).netloc.casefold()
-        if any(hint in host for hint in DYNAMIC_HOST_HINTS):
+        if any(hint.casefold() in host for hint in self.scraping_config.dynamic_host_hints):
             return "playwright"
         return "static"
 
@@ -304,12 +248,17 @@ class CareerScraper:
             time.sleep(delay)
 
 
-def extract_jobs(html: str, company: CompanyConfig) -> list[Job]:
+def extract_jobs(
+    html: str,
+    company: CompanyConfig,
+    scraping_config: ScrapingConfig | None = None,
+) -> list[Job]:
+    scraping_config = scraping_config or DEFAULT_SCRAPING_CONFIG
     soup = BeautifulSoup(html, "html.parser")
     jobs: list[Job] = []
     jobs.extend(_extract_json_ld_jobs(soup, company))
     jobs.extend(_extract_embedded_json_jobs(soup, company))
-    jobs.extend(_extract_anchor_jobs(soup, company))
+    jobs.extend(_extract_anchor_jobs(soup, company, scraping_config))
     return _deduplicate_jobs(jobs)
 
 
@@ -317,7 +266,12 @@ def extract_job_description(html: str) -> str:
     return extract_job_detail(html).description
 
 
-def extract_job_detail(html: str, expected_title: str = "") -> JobDetail:
+def extract_job_detail(
+    html: str,
+    expected_title: str = "",
+    scraping_config: ScrapingConfig | None = None,
+) -> JobDetail:
+    scraping_config = scraping_config or DEFAULT_SCRAPING_CONFIG
     soup = BeautifulSoup(html, "html.parser")
     detail = next((item for item in _extract_json_ld_details(soup) if item.description or item.location), JobDetail())
 
@@ -345,7 +299,7 @@ def extract_job_detail(html: str, expected_title: str = "") -> JobDetail:
 
     return JobDetail(
         description=description,
-        location=detail.location or _extract_detail_location(soup, expected_title),
+        location=detail.location or _extract_detail_location(soup, expected_title, scraping_config),
     )
 
 
@@ -399,7 +353,11 @@ def _extract_embedded_json_jobs(soup: BeautifulSoup, company: CompanyConfig) -> 
     return jobs
 
 
-def _extract_anchor_jobs(soup: BeautifulSoup, company: CompanyConfig) -> list[Job]:
+def _extract_anchor_jobs(
+    soup: BeautifulSoup,
+    company: CompanyConfig,
+    scraping_config: ScrapingConfig,
+) -> list[Job]:
     jobs: list[Job] = []
     for anchor in soup.find_all("a", href=True):
         href = str(anchor.get("href", "")).strip()
@@ -410,16 +368,16 @@ def _extract_anchor_jobs(soup: BeautifulSoup, company: CompanyConfig) -> list[Jo
         if canonicalize_url(url) == canonicalize_url(company.careers_url):
             continue
 
-        context = _nearest_job_container(anchor)
+        context = _nearest_job_container(anchor, scraping_config)
         raw_text = _clean_text(context.get_text(" ", strip=True) if context else anchor.get_text(" ", strip=True))
-        if not _looks_like_job_link(url, anchor, context, raw_text):
+        if not _looks_like_job_link(url, anchor, context, raw_text, scraping_config):
             continue
 
-        title = _extract_title_from_context(anchor, context)
-        if not _valid_title(title):
+        title = _extract_title_from_context(anchor, context, scraping_config)
+        if not _valid_title(title, scraping_config):
             continue
 
-        location = _extract_location_from_context(context) or "Unknown"
+        location = _extract_location_from_context(context, scraping_config) or "Unknown"
         description = raw_text if context else ""
         jobs.append(
             Job(
@@ -518,7 +476,7 @@ def _stringify_location(value: Any) -> str:
     return ""
 
 
-def _nearest_job_container(anchor: Tag) -> Tag | None:
+def _nearest_job_container(anchor: Tag, scraping_config: ScrapingConfig) -> Tag | None:
     for parent in anchor.parents:
         if not isinstance(parent, Tag):
             continue
@@ -533,33 +491,35 @@ def _nearest_job_container(anchor: Tag) -> Tag | None:
                 parent.get("data-automation-id", ""),
             )
         ).casefold()
-        if any(hint in descriptor for hint in ("job", "role", "opening", "position", "posting", "result", "card")):
+        if any(hint.casefold() in descriptor for hint in scraping_config.job_container_hints):
             return parent
     return None
 
 
-def _extract_title_from_context(anchor: Tag, context: Tag | None) -> str:
+def _extract_title_from_context(anchor: Tag, context: Tag | None, scraping_config: ScrapingConfig) -> str:
     if context:
         for selector in ("h1", "h2", "h3", "h4", "[data-automation-id*=title]", "[class*=title]"):
             found = context.select_one(selector)
             if found:
                 title = _clean_text(found.get_text(" ", strip=True))
-                if _valid_title(title):
+                if _valid_title(title, scraping_config):
                     return title
 
     anchor_text = _clean_text(anchor.get_text(" ", strip=True))
-    if anchor_text.casefold() not in GENERIC_LINK_TEXT:
+    if anchor_text.casefold() not in _normalized_config_values(scraping_config.generic_link_text):
         return anchor_text
 
     if context:
         lines = [_clean_text(line) for line in context.get_text("\n", strip=True).splitlines()]
         for line in lines:
-            if _valid_title(line) and line.casefold() not in GENERIC_LINK_TEXT:
+            if _valid_title(line, scraping_config) and line.casefold() not in _normalized_config_values(
+                scraping_config.generic_link_text
+            ):
                 return line
     return anchor_text
 
 
-def _extract_location_from_context(context: Tag | None) -> str:
+def _extract_location_from_context(context: Tag | None, scraping_config: ScrapingConfig) -> str:
     if not context:
         return ""
     for selector in (
@@ -575,23 +535,22 @@ def _extract_location_from_context(context: Tag | None) -> str:
                 return value
 
     lines = [_clean_text(line) for line in context.get_text("\n", strip=True).splitlines()]
-    location_pattern = re.compile(
-        r"\b(remote|united states|los angeles|glendale|santa monica|culver city|"
-        r"burbank|irvine|aliso viejo|california|ca)\b",
-        re.I,
-    )
     for line in lines:
-        if 2 <= len(line) <= 140 and location_pattern.search(line):
+        if 2 <= len(line) <= 140 and _contains_configured_phrase(line, scraping_config.known_location_terms):
             return line
     return ""
 
 
-def _extract_detail_location(soup: BeautifulSoup, expected_title: str = "") -> str:
-    location = _extract_location_near_title(soup, expected_title)
+def _extract_detail_location(
+    soup: BeautifulSoup,
+    expected_title: str = "",
+    scraping_config: ScrapingConfig = DEFAULT_SCRAPING_CONFIG,
+) -> str:
+    location = _extract_location_near_title(soup, expected_title, scraping_config)
     if location:
         return location
 
-    location = _extract_meta_location(soup)
+    location = _extract_meta_location(soup, scraping_config)
     if location:
         return location
 
@@ -605,7 +564,7 @@ def _extract_detail_location(soup: BeautifulSoup, expected_title: str = "") -> s
         if not found:
             continue
         value = _clean_location_text(found.get_text(" ", strip=True))
-        if _looks_like_location_text(value):
+        if _looks_like_location_text(value, scraping_config):
             return value
 
     lines = _text_lines(soup)
@@ -614,7 +573,7 @@ def _extract_detail_location(soup: BeautifulSoup, expected_title: str = "") -> s
     return ""
 
 
-def _extract_meta_location(soup: BeautifulSoup) -> str:
+def _extract_meta_location(soup: BeautifulSoup, scraping_config: ScrapingConfig) -> str:
     for meta in soup.find_all("meta"):
         if not isinstance(meta, Tag):
             continue
@@ -623,21 +582,26 @@ def _extract_meta_location(soup: BeautifulSoup) -> str:
             str(meta.get("property", "")).strip(),
             str(meta.get("itemprop", "")).strip(),
         )
-        if not any(_is_meta_location_key(key) for key in keys):
+        if not any(_is_meta_location_key(key, scraping_config) for key in keys):
             continue
         value = _clean_location_text(str(meta.get("content", "")))
-        if _looks_like_location_text(value):
+        if _looks_like_location_text(value, scraping_config):
             return value
     return ""
 
 
-def _is_meta_location_key(value: str) -> bool:
+def _is_meta_location_key(value: str, scraping_config: ScrapingConfig) -> bool:
     normalized = re.sub(r"[^a-z0-9:_-]+", "", value.casefold())
     compact = re.sub(r"[^a-z0-9]+", "", normalized)
-    return normalized in META_LOCATION_KEYS or compact in META_LOCATION_KEYS
+    keys = _normalized_meta_keys(scraping_config.meta_location_keys)
+    return normalized in keys or compact in keys
 
 
-def _extract_location_near_title(soup: BeautifulSoup, expected_title: str) -> str:
+def _extract_location_near_title(
+    soup: BeautifulSoup,
+    expected_title: str,
+    scraping_config: ScrapingConfig,
+) -> str:
     if not expected_title:
         return ""
 
@@ -653,33 +617,39 @@ def _extract_location_near_title(soup: BeautifulSoup, expected_title: str) -> st
             normalized = _normalize_text(line)
             if normalized in {"", "/", "|", "-"}:
                 continue
-            if normalized in {"save", "saved", "save saved", "share", "apply", "apply now", "description"}:
+            if normalized in _normalized_config_values(scraping_config.location_stop_lines):
                 break
-            if normalized in {"engineering", "regular", "full time", "part time", "contract"}:
+            if normalized in _normalized_config_values(scraping_config.location_ignore_lines):
                 continue
-            parenthetical_location = _location_from_parenthetical(line)
+            parenthetical_location = _location_from_parenthetical(line, scraping_config)
             if parenthetical_location:
                 pieces.append(parenthetical_location)
                 continue
-            if _looks_like_location_text(line):
+            if _looks_like_location_text(line, scraping_config):
                 pieces.append(_clean_location_text(line))
                 continue
             if pieces:
                 break
         if pieces:
             return " / ".join(dict.fromkeys(pieces))
-    return _location_from_parenthetical(expected_title)
+    return _location_from_parenthetical(expected_title, scraping_config)
 
 
-def _looks_like_location_text(value: str) -> bool:
+def _looks_like_location_text(
+    value: str,
+    scraping_config: ScrapingConfig = DEFAULT_SCRAPING_CONFIG,
+) -> bool:
     value = _clean_location_text(value)
     if not value or len(value) > 180:
         return False
-    return bool(KNOWN_LOCATION_PATTERN.search(value)) or _looks_like_comma_location(value)
+    return _contains_configured_phrase(value, scraping_config.known_location_terms) or _looks_like_comma_location(
+        value,
+        scraping_config,
+    )
 
 
-def _looks_like_comma_location(value: str) -> bool:
-    if len(value) > 100 or NON_LOCATION_HEADER_PATTERN.search(value):
+def _looks_like_comma_location(value: str, scraping_config: ScrapingConfig) -> bool:
+    if len(value) > 100 or _contains_configured_phrase(value, scraping_config.non_location_terms):
         return False
 
     pieces = [piece.strip() for piece in re.split(r"\s*/\s*", value) if piece.strip()]
@@ -708,10 +678,10 @@ def _looks_like_comma_location_piece(value: str) -> bool:
     return True
 
 
-def _location_from_parenthetical(value: str) -> str:
+def _location_from_parenthetical(value: str, scraping_config: ScrapingConfig) -> str:
     for match in re.finditer(r"\(([^()]+)\)", value):
         candidate = _clean_location_text(match.group(1))
-        if _looks_like_location_text(candidate):
+        if _looks_like_location_text(candidate, scraping_config):
             return candidate
     return ""
 
@@ -726,7 +696,13 @@ def _text_lines(soup: BeautifulSoup) -> list[str]:
     return [_clean_text(line) for line in soup.get_text("\n", strip=True).splitlines() if _clean_text(line)]
 
 
-def _looks_like_job_link(url: str, anchor: Tag, context: Tag | None, text: str) -> bool:
+def _looks_like_job_link(
+    url: str,
+    anchor: Tag,
+    context: Tag | None,
+    text: str,
+    scraping_config: ScrapingConfig,
+) -> bool:
     combined = " ".join(
         [
             url,
@@ -738,16 +714,19 @@ def _looks_like_job_link(url: str, anchor: Tag, context: Tag | None, text: str) 
     ).casefold()
     if context:
         combined += " " + " ".join(str(value) for value in context.get("class", [])).casefold()
-    return any(hint in combined for hint in JOB_URL_HINTS)
+    return any(hint.casefold() in combined for hint in scraping_config.job_url_hints)
 
 
-def _valid_title(title: str | None) -> bool:
+def _valid_title(
+    title: str | None,
+    scraping_config: ScrapingConfig = DEFAULT_SCRAPING_CONFIG,
+) -> bool:
     if not title:
         return False
     cleaned = _clean_text(title)
     if not (4 <= len(cleaned) <= 180):
         return False
-    if cleaned.casefold() in GENERIC_LINK_TEXT:
+    if cleaned.casefold() in _normalized_config_values(scraping_config.generic_link_text):
         return False
     if len(cleaned.split()) > 18:
         return False
@@ -813,9 +792,37 @@ def _deduplicate_jobs(jobs: list[Job]) -> list[Job]:
     return deduped
 
 
-def _browser_fallback_status(exc: requests.HTTPError) -> bool:
+def _browser_fallback_status(exc: requests.HTTPError, scraping_config: ScrapingConfig) -> bool:
     response = exc.response
-    return response is not None and response.status_code in BROWSER_GATED_STATUS_CODES
+    return response is not None and response.status_code in set(scraping_config.browser_gated_status_codes)
+
+
+def _contains_configured_phrase(value: str, phrases: tuple[str, ...]) -> bool:
+    normalized = _normalize_text(value)
+    for phrase in phrases:
+        normalized_phrase = _normalize_text(phrase)
+        if not normalized_phrase:
+            continue
+        pattern = rf"(?<!\w){re.escape(normalized_phrase)}(?!\w)"
+        if re.search(pattern, normalized):
+            return True
+    return False
+
+
+def _normalized_config_values(values: tuple[str, ...]) -> set[str]:
+    return {_normalize_text(value) for value in values if _normalize_text(value)}
+
+
+def _normalized_meta_keys(values: tuple[str, ...]) -> set[str]:
+    keys: set[str] = set()
+    for value in values:
+        normalized = re.sub(r"[^a-z0-9:_-]+", "", value.casefold())
+        compact = re.sub(r"[^a-z0-9]+", "", normalized)
+        if normalized:
+            keys.add(normalized)
+        if compact:
+            keys.add(compact)
+    return keys
 
 
 def _scroll_page(page: Any) -> None:

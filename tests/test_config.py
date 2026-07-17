@@ -11,6 +11,10 @@ def test_loads_example_config() -> None:
     assert config.alerts.discord.webhook_url_env == "DISCORD_WEBHOOK_URL"
     assert config.health.discord_bot.token_env == "DISCORD_BOT_TOKEN"
     assert config.companies[0].name == "Example Company"
+    assert config.scraping.dynamic_host_hints == ()
+    assert config.scraping.browser_gated_status_codes == ()
+    assert config.scraping.known_location_terms == ()
+    assert config.scraping.meta_location_keys == ()
 
 
 def test_missing_config_mentions_template(tmp_path) -> None:

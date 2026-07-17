@@ -7,6 +7,18 @@ from job_watcher.scrapers import CareerScraper
 from job_watcher.scrapers import extract_job_description, extract_job_detail, extract_jobs
 
 
+CARD_SCRAPING_CONFIG = ScrapingConfig(
+    browser_gated_status_codes=(403,),
+    job_url_hints=("job",),
+    job_container_hints=("job-card",),
+    generic_link_text=("view job",),
+)
+LOCATION_SCRAPING_CONFIG = ScrapingConfig(
+    known_location_terms=("alpha city", "beta city", "remote"),
+    meta_location_keys=("job:location", "jobLocation"),
+)
+
+
 def test_extracts_json_ld_job_posting() -> None:
     company = CompanyConfig(
         name="Example",
@@ -23,9 +35,9 @@ def test_extracts_json_ld_job_posting() -> None:
         "jobLocation": {
           "@type": "Place",
           "address": {
-            "addressLocality": "Los Angeles",
-            "addressRegion": "CA",
-            "addressCountry": "US"
+            "addressLocality": "Alpha City",
+            "addressRegion": "AS",
+            "addressCountry": "Exampleland"
           }
         },
         "description": "<p>Build useful things.</p>"
@@ -34,11 +46,11 @@ def test_extracts_json_ld_job_posting() -> None:
     </html>
     """
 
-    jobs = extract_jobs(html, company)
+    jobs = extract_jobs(html, company, CARD_SCRAPING_CONFIG)
 
     assert len(jobs) == 1
     assert jobs[0].title == "Software Engineer, Product"
-    assert jobs[0].location == "Los Angeles, CA, US"
+    assert jobs[0].location == "Alpha City, AS, Exampleland"
     assert jobs[0].url == "https://example.com/jobs/software-engineer-product"
     assert jobs[0].description == "Build useful things."
 
@@ -58,7 +70,7 @@ def test_extracts_anchor_card_job() -> None:
     </ul>
     """
 
-    jobs = extract_jobs(html, company)
+    jobs = extract_jobs(html, company, CARD_SCRAPING_CONFIG)
 
     assert len(jobs) == 1
     assert jobs[0].title == "Backend Engineer"
@@ -72,7 +84,7 @@ def test_auto_renderer_falls_back_to_playwright_when_static_is_blocked() -> None
         careers_url="https://example.com/careers",
         renderer="auto",
     )
-    scraper = CareerScraper(ScrapingConfig(), RateLimitConfig(delay_seconds=0))
+    scraper = CareerScraper(CARD_SCRAPING_CONFIG, RateLimitConfig(delay_seconds=0))
     response = requests.Response()
     response.status_code = 403
     response.url = company.careers_url
@@ -99,10 +111,24 @@ def test_auto_renderer_falls_back_to_playwright_when_static_is_blocked() -> None
     assert result.jobs[0].title == "Backend Engineer"
 
 
+def test_dynamic_renderer_hosts_are_configurable() -> None:
+    scraper = CareerScraper(
+        ScrapingConfig(dynamic_host_hints=("custom-jobs.example",)),
+        RateLimitConfig(delay_seconds=0),
+    )
+    company = CompanyConfig(
+        name="Custom",
+        careers_url="https://custom-jobs.example/careers",
+        renderer="auto",
+    )
+
+    assert scraper._select_renderer(company) == "playwright"
+
+
 def test_ignores_same_page_category_links() -> None:
     company = CompanyConfig(
-        name="Discord",
-        careers_url="https://discord.com/careers",
+        name="Example Careers",
+        careers_url="https://example.com/careers",
     )
     html = """
     <section class="department-card">
@@ -125,7 +151,7 @@ def test_extracts_job_detail_description_from_json_ld() -> None:
         "description": "<p>Required Qualifications:</p><ul><li>Minimum 3 years of experience.</li></ul>"
       }
       </script>
-      <footer>Country selector India Canada London</footer>
+      <footer>Country selector Exampleland Sampleland Remote</footer>
     </html>
     """
 
@@ -139,12 +165,12 @@ def test_extracts_detail_location_near_title() -> None:
     html = """
     <html>
       <body>
-        <nav>Locations Amsterdam Berlin London Los Angeles Remote San Francisco</nav>
+        <nav>Locations Alpha City Beta City Remote</nav>
         <main>
-          <h1>Software Engineer II, Big Data, tvScientific</h1>
+          <h1>Software Engineer II, Data Platform</h1>
           <ul>
-            <li><a href="/locations/san-francisco">San Francisco</a> / <a href="/locations/remote">Remote</a></li>
-            <li>Engineering / tvScientific</li>
+            <li><a href="/locations/alpha-city">Alpha City</a> / <a href="/locations/remote">Remote</a></li>
+            <li>Engineering / Data Platform</li>
             <li>Regular</li>
           </ul>
           <section class="job-description">Build reliable data infrastructure.</section>
@@ -153,9 +179,13 @@ def test_extracts_detail_location_near_title() -> None:
     </html>
     """
 
-    detail = extract_job_detail(html, expected_title="Software Engineer II, Big Data, tvScientific")
+    detail = extract_job_detail(
+        html,
+        expected_title="Software Engineer II, Data Platform",
+        scraping_config=LOCATION_SCRAPING_CONFIG,
+    )
 
-    assert detail.location == "San Francisco / Remote"
+    assert detail.location == "Alpha City / Remote"
     assert detail.description == "Build reliable data infrastructure."
 
 
@@ -166,20 +196,24 @@ def test_extracts_visible_location_when_json_ld_has_only_description() -> None:
       {
         "@context": "https://schema.org",
         "@type": "JobPosting",
-        "title": "Software Engineer II, Big Data, tvScientific",
+        "title": "Software Engineer II, Data Platform",
         "description": "<p>Build reliable data infrastructure.</p>"
       }
       </script>
       <main>
-        <h1>Software Engineer II, Big Data, tvScientific</h1>
-        <p>San Francisco / Remote</p>
+        <h1>Software Engineer II, Data Platform</h1>
+        <p>Alpha City / Remote</p>
       </main>
     </html>
     """
 
-    detail = extract_job_detail(html, expected_title="Software Engineer II, Big Data, tvScientific")
+    detail = extract_job_detail(
+        html,
+        expected_title="Software Engineer II, Data Platform",
+        scraping_config=LOCATION_SCRAPING_CONFIG,
+    )
 
-    assert detail.location == "San Francisco / Remote"
+    assert detail.location == "Alpha City / Remote"
     assert detail.description == "Build reliable data infrastructure."
 
 
@@ -188,38 +222,66 @@ def test_extracts_detail_location_from_job_meta_tag() -> None:
     <html>
       <head>
         <title>Software Engineer, Trust &amp; Risk at Whatnot</title>
-        <meta name="job:location" content="San Francisco, CA · Remote" />
+        <meta name="job:location" content="Alpha City, AS · Remote" />
       </head>
       <body><div id="root"></div></body>
     </html>
     """
 
-    detail = extract_job_detail(html, expected_title="Software Engineer, Trust & Risk")
+    detail = extract_job_detail(
+        html,
+        expected_title="Software Engineer, Trust & Risk",
+        scraping_config=LOCATION_SCRAPING_CONFIG,
+    )
 
-    assert detail.location == "San Francisco, CA / Remote"
+    assert detail.location == "Alpha City, AS / Remote"
 
 
 def test_extracts_detail_location_from_job_location_itemprop() -> None:
     html = """
     <html>
       <head>
-        <meta itemprop="jobLocation" content="Los Angeles, CA · Remote" />
+        <meta itemprop="jobLocation" content="Beta City, BR · Remote" />
       </head>
       <body><main>Software Engineer, Logistics Platform</main></body>
     </html>
     """
 
-    detail = extract_job_detail(html, expected_title="Software Engineer, Logistics Platform")
+    detail = extract_job_detail(
+        html,
+        expected_title="Software Engineer, Logistics Platform",
+        scraping_config=LOCATION_SCRAPING_CONFIG,
+    )
 
-    assert detail.location == "Los Angeles, CA / Remote"
+    assert detail.location == "Beta City, BR / Remote"
 
 
-def test_extracts_greenhouse_london_location_near_title() -> None:
+def test_meta_location_keys_are_configurable() -> None:
+    html = """
+    <html>
+      <head>
+        <meta name="custom-location" content="Gamma City, Exampleland" />
+      </head>
+      <body><main>Backend Engineer</main></body>
+    </html>
+    """
+    scraping_config = ScrapingConfig(meta_location_keys=("custom-location",))
+
+    detail = extract_job_detail(
+        html,
+        expected_title="Backend Engineer",
+        scraping_config=scraping_config,
+    )
+
+    assert detail.location == "Gamma City, Exampleland"
+
+
+def test_extracts_job_board_location_near_title() -> None:
     html = """
     <html>
       <main>
-        <h1>Software Engineer, Production Engineering (London, United Kingdom)</h1>
-        <div>London, England</div>
+        <h1>Software Engineer, Production Engineering (Example City, Example Country)</h1>
+        <div>Example City, Example Region</div>
         <button>Apply</button>
         <section class="job-description">
           Have 5+ years of experience operating infrastructure components.
@@ -230,18 +292,18 @@ def test_extracts_greenhouse_london_location_near_title() -> None:
 
     detail = extract_job_detail(
         html,
-        expected_title="Software Engineer, Production Engineering (London, United Kingdom)",
+        expected_title="Software Engineer, Production Engineering (Example City, Example Country)",
     )
 
-    assert detail.location == "London, England"
+    assert detail.location == "Example City, Example Region"
 
 
-def test_extracts_greenhouse_international_location_near_title() -> None:
+def test_extracts_job_board_international_location_near_title() -> None:
     html = """
     <html>
       <main>
-        <h1>Software Engineer - Figma Weave (Tel Aviv, Israel)</h1>
-        <div>Tel Aviv, Israel</div>
+        <h1>Software Engineer - Collaboration Tools (Harbor City, Example Country)</h1>
+        <div>Harbor City, Example Country</div>
         <button>Apply</button>
         <section class="job-description">
           Build collaborative design tools.
@@ -252,17 +314,17 @@ def test_extracts_greenhouse_international_location_near_title() -> None:
 
     detail = extract_job_detail(
         html,
-        expected_title="Software Engineer - Figma Weave (Tel Aviv, Israel)",
+        expected_title="Software Engineer - Collaboration Tools (Harbor City, Example Country)",
     )
 
-    assert detail.location == "Tel Aviv, Israel"
+    assert detail.location == "Harbor City, Example Country"
 
 
-def test_extracts_greenhouse_location_from_title_parenthetical() -> None:
+def test_extracts_job_board_location_from_title_parenthetical() -> None:
     html = """
     <html>
       <main>
-        <h1>Software Engineer - Figma Weave (Tel Aviv, Israel)</h1>
+        <h1>Software Engineer - Collaboration Tools (Harbor City, Example Country)</h1>
         <button>Apply</button>
         <section class="job-description">
           Build collaborative design tools.
@@ -273,10 +335,10 @@ def test_extracts_greenhouse_location_from_title_parenthetical() -> None:
 
     detail = extract_job_detail(
         html,
-        expected_title="Software Engineer - Figma Weave (Tel Aviv, Israel)",
+        expected_title="Software Engineer - Collaboration Tools (Harbor City, Example Country)",
     )
 
-    assert detail.location == "Tel Aviv, Israel"
+    assert detail.location == "Harbor City, Example Country"
 
 
 def test_does_not_extract_non_location_title_parenthetical() -> None:
