@@ -76,6 +76,18 @@ NON_LOCATION_HEADER_PATTERN = re.compile(
 
 BROWSER_GATED_STATUS_CODES = {401, 403, 406, 429, 503}
 
+META_LOCATION_KEYS = {
+    "job:location",
+    "job_location",
+    "job-location",
+    "joblocation",
+    "location",
+    "office",
+    "primarylocation",
+    "worklocation",
+    "work-location",
+}
+
 
 @dataclass(frozen=True)
 class ScrapeResult:
@@ -579,6 +591,10 @@ def _extract_detail_location(soup: BeautifulSoup, expected_title: str = "") -> s
     if location:
         return location
 
+    location = _extract_meta_location(soup)
+    if location:
+        return location
+
     for selector in (
         "[data-automation-id*=location]",
         "[data-testid*=location]",
@@ -596,6 +612,29 @@ def _extract_detail_location(soup: BeautifulSoup, expected_title: str = "") -> s
     if any(line.upper() == "#LI-REMOTE" for line in lines):
         return "Remote"
     return ""
+
+
+def _extract_meta_location(soup: BeautifulSoup) -> str:
+    for meta in soup.find_all("meta"):
+        if not isinstance(meta, Tag):
+            continue
+        keys = (
+            str(meta.get("name", "")).strip(),
+            str(meta.get("property", "")).strip(),
+            str(meta.get("itemprop", "")).strip(),
+        )
+        if not any(_is_meta_location_key(key) for key in keys):
+            continue
+        value = _clean_location_text(str(meta.get("content", "")))
+        if _looks_like_location_text(value):
+            return value
+    return ""
+
+
+def _is_meta_location_key(value: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9:_-]+", "", value.casefold())
+    compact = re.sub(r"[^a-z0-9]+", "", normalized)
+    return normalized in META_LOCATION_KEYS or compact in META_LOCATION_KEYS
 
 
 def _extract_location_near_title(soup: BeautifulSoup, expected_title: str) -> str:
@@ -678,7 +717,9 @@ def _location_from_parenthetical(value: str) -> str:
 
 
 def _clean_location_text(value: str) -> str:
-    return _clean_text(value).replace(" / / ", " / ")
+    value = _clean_text(value)
+    value = re.sub(r"\s*[·•]\s*", " / ", value)
+    return value.replace(" / / ", " / ")
 
 
 def _text_lines(soup: BeautifulSoup) -> list[str]:

@@ -183,6 +183,37 @@ def test_extracts_visible_location_when_json_ld_has_only_description() -> None:
     assert detail.description == "Build reliable data infrastructure."
 
 
+def test_extracts_detail_location_from_job_meta_tag() -> None:
+    html = """
+    <html>
+      <head>
+        <title>Software Engineer, Trust &amp; Risk at Whatnot</title>
+        <meta name="job:location" content="San Francisco, CA · Remote" />
+      </head>
+      <body><div id="root"></div></body>
+    </html>
+    """
+
+    detail = extract_job_detail(html, expected_title="Software Engineer, Trust & Risk")
+
+    assert detail.location == "San Francisco, CA / Remote"
+
+
+def test_extracts_detail_location_from_job_location_itemprop() -> None:
+    html = """
+    <html>
+      <head>
+        <meta itemprop="jobLocation" content="Los Angeles, CA · Remote" />
+      </head>
+      <body><main>Software Engineer, Logistics Platform</main></body>
+    </html>
+    """
+
+    detail = extract_job_detail(html, expected_title="Software Engineer, Logistics Platform")
+
+    assert detail.location == "Los Angeles, CA / Remote"
+
+
 def test_extracts_greenhouse_london_location_near_title() -> None:
     html = """
     <html>
