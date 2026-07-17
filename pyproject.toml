@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Configurable career-page job monitor with Discord webhook alerts."
 readme = "README.md"
 requires-python = ">=3.9"
-authors = [{ name = "Job Watcher Maintainers" }]
+authors = [{ name = "Lianna" }]
 dependencies = [
   "APScheduler>=3.10",
   "beautifulsoup4>=4.12",

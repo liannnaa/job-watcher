@@ -115,7 +115,7 @@ companies:
 
 Renderer values:
 
-- `auto`: choose Playwright for known JavaScript-heavy or ATS domains, otherwise use static scraping with a Playwright fallback if no jobs are found
+- `auto`: choose Playwright for known JavaScript-heavy or ATS domains, otherwise use static scraping with a Playwright fallback if no jobs are found or static access is blocked
 - `static`: force `requests` plus `beautifulsoup4`
 - `playwright`: force browser rendering
 
@@ -162,8 +162,6 @@ Next scan: Jul 16, 11:00 AM
 Companies checked: 18/18
 New jobs found: 3
 Consecutive failures: 0
-Host: bowie
-Version: a81d52f
 ```
 
 ## Filtering

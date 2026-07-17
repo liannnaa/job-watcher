@@ -1,4 +1,9 @@
+import requests
+
 from job_watcher.config import CompanyConfig
+from job_watcher.config import RateLimitConfig
+from job_watcher.config import ScrapingConfig
+from job_watcher.scrapers import CareerScraper
 from job_watcher.scrapers import extract_job_description, extract_job_detail, extract_jobs
 
 
@@ -59,6 +64,39 @@ def test_extracts_anchor_card_job() -> None:
     assert jobs[0].title == "Backend Engineer"
     assert jobs[0].location == "Remote - United States"
     assert jobs[0].url == "https://example.com/careers/backend-engineer"
+
+
+def test_auto_renderer_falls_back_to_playwright_when_static_is_blocked() -> None:
+    company = CompanyConfig(
+        name="Example",
+        careers_url="https://example.com/careers",
+        renderer="auto",
+    )
+    scraper = CareerScraper(ScrapingConfig(), RateLimitConfig(delay_seconds=0))
+    response = requests.Response()
+    response.status_code = 403
+    response.url = company.careers_url
+    error = requests.HTTPError("403 Client Error: Forbidden", response=response)
+
+    def blocked_static(url: str) -> str:
+        raise error
+
+    scraper._fetch_static = blocked_static
+    scraper._fetch_playwright = lambda url: """
+    <ul>
+      <li class="job-card">
+        <h3>Backend Engineer</h3>
+        <span class="location">Remote - United States</span>
+        <a href="/careers/backend-engineer">View job</a>
+      </li>
+    </ul>
+    """
+
+    result = scraper.scrape_company(company)
+
+    assert result.renderer == "playwright"
+    assert len(result.jobs) == 1
+    assert result.jobs[0].title == "Backend Engineer"
 
 
 def test_ignores_same_page_category_links() -> None:

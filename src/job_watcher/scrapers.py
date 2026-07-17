@@ -24,6 +24,7 @@ DYNAMIC_HOST_HINTS = (
     "explore.jobs.netflix.net",
     "google.com",
     "discord.com",
+    "careersatdoordash.com",
     "pinterestcareers.com",
     "myworkdayjobs.com",
     "greenhouse.io",
@@ -72,6 +73,8 @@ NON_LOCATION_HEADER_PATTERN = re.compile(
     r"join|looking|building|experience|work|we|you|your)\b",
     re.I,
 )
+
+BROWSER_GATED_STATUS_CODES = {401, 403, 406, 429, 503}
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,22 @@ class CareerScraper:
             extra={"company": company.name, "url": company.careers_url, "renderer": renderer},
         )
 
-        html = self._fetch(company.careers_url, renderer)
+        try:
+            html = self._fetch(company.careers_url, renderer)
+        except requests.HTTPError as exc:
+            if company.renderer == "auto" and renderer == "static" and _browser_fallback_status(exc):
+                LOGGER.info(
+                    "Static scrape was blocked; falling back to Playwright",
+                    extra={
+                        "company": company.name,
+                        "url": company.careers_url,
+                        "status_code": exc.response.status_code if exc.response is not None else None,
+                    },
+                )
+                renderer = "playwright"
+                html = self._fetch(company.careers_url, renderer)
+            else:
+                raise
         jobs = extract_jobs(html, company)
 
         if company.renderer == "auto" and renderer == "static" and not jobs:
@@ -752,6 +770,11 @@ def _deduplicate_jobs(jobs: list[Job]) -> list[Job]:
         seen.add(job.stable_key)
         deduped.append(job)
     return deduped
+
+
+def _browser_fallback_status(exc: requests.HTTPError) -> bool:
+    response = exc.response
+    return response is not None and response.status_code in BROWSER_GATED_STATUS_CODES
 
 
 def _scroll_page(page: Any) -> None:
